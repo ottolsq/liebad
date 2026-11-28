@@ -501,3 +501,11 @@ $python = (Resolve-Path .\.venv\Scripts\python.exe).Path
 - **Whisper 无人声时生成「字幕by索兰娅」｜已复现，待修复。** 3 秒纯音超过音量门限后触发了这句定稿，同样长的全零输入返回空文本。用户当次播放的媒体片段待核对。
 - **长时间连续识别的延迟与准确率｜待实际验证。** 约 48 秒的合成片段输出了 4 段定稿，每段都有错词，未观察到定稿延迟持续增长。需用真实浏览器和抖音的长音频核对是否出现延迟累积、漏句或错词。第 3 批的同一段低电平录音在提高音量后认对了「最稳妥」，评估错词时需要同时记录输入电平和识别配置。
 - **wav2vec 2.0 中英混说漏掉英文｜已知限制。** 当前配置的中文权重在第 6 批测试中未输出英文。加载与预热提示已通过用户验收，英文识别限制仍在。
+
+## 开发目录与发布包体积对比
+
+Liebad 开发目录按可读文件的字节数合计约 4.12 GiB，其中 `models/` 约 1.78 GiB、`.venv/` 约 1.09 GiB、`temp/uv-cache/` 约 1.15 GiB。`.venv/` 内 PyTorch 约 484 MiB，PySide6 约 209 MiB。用 `fsutil hardlink list` 确认 `.venv` 和缓存里的 `torch_cpu.dll` 共享同一份磁盘数据，目录合计会重复计入。部分临时目录无法读取，实际磁盘占用仍待核算。
+
+AppLiveCaption v1.3.0 的压缩安装包为 52.5 MB，上游文档所列程序目录约 195 MB。它保留 PySide6 和 `faster-whisper`／CTranslate2，用 `soxr` 重采样并把音频样本直接交给识别器。发布包裁掉 PyAV、FFmpeg 和未用的 Qt 组件，模型与 GPU 支持由用户按需下载。源码开发依赖仍列有 PyAV。Liebad 的采集转换直接使用 PyAV，若要裁掉它，需要先验证替代的音频转换方案。见[发布附件](https://github.com/EnderDragonEP/AppLiveCaption/releases/expanded_assets/v1.3.0)、[打包说明](https://github.com/EnderDragonEP/AppLiveCaption/blob/v1.3.0/README.md#build-the-exe)和[依赖清单](https://github.com/EnderDragonEP/AppLiveCaption/blob/v1.3.0/requirements.txt)。
+
+Liebad 的 Whisper `small` 和 `base` 权重分别约 486 MB 和 148 MB，可选的 wav2vec 2.0 权重约 1.28 GB。模型按需下载可以缩小安装包，识别前仍须将选用的权重保存到本地。Liebad 的发布包大小、安装后占用和更换重采样组件后的效果待单独验证。

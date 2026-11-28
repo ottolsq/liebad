@@ -4,7 +4,7 @@
 
 采用 Python 开发 Windows 桌面程序，在本机完成音频采集、流式语音识别、字幕显示和文本导出。PySide6 界面在主线程运行，采集与识别在后台执行，通过字幕快照更新界面。
 
-Whisper 在启动时由界面线程加载并预热，各阶段开始前刷新状态栏并输出到终端。Ctrl+C 由 Python 信号处理器登记关闭请求，Qt 事件循环随后走浮窗的关闭流程。
+浮窗显示后，界面线程加载并预热 Whisper。默认用 `small` 生成定稿，有本地 `base` 时也加载它生成临时字幕。恢复上次的 wav2vec 2.0 选择时仍会预热 Whisper。界面和终端会显示进度，预热期间窗口可能暂时不响应。Ctrl+C 由 Python 信号处理器登记关闭请求，Qt 事件循环随后走浮窗的关闭流程。见 [`__main__.py`](../src/liebad/__main__.py) 和 [`overlay.py`](../src/liebad/ui/overlay.py)。
 
 wav2vec 2.0 在选用它的会话中由后台线程按需加载，通过信号将加载和预热状态交给界面显示和输出。
 
@@ -28,6 +28,12 @@ wav2vec 2.0 在选用它的会话中由后台线程按需加载，通过信号�
 
 每次「开始」创建单一音源的识别会话。麦克风按选定的输入设备取音。抖音桌面客户端和浏览器按选定进程及其子进程取音，应用采集的实现参考微软的官方示例。连续无音频包时按经过的时间补静音，使会话能在应用停止播放后检测到停顿。采集失败时显示来源和错误状态。[Windows 进程音频采集示例](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/)
 
+### 应用发现与采集中检查
+
+只有音源类型为「应用」时才枚举应用列表。浮窗初始化、切换到「应用」、手动刷新以及应用采集报错时，Windows 枚举有标题的可见顶层窗口，Liebad 按 PID 去重。列表也包含未发声的应用。仅在下拉框里换选另一项会使用列表中已有的 PID。见 [`overlay.py`](../src/liebad/ui/overlay.py) 和 [`process_catalog.py`](../src/liebad/audio/process_catalog.py)。
+
+开始采集后，Windows WASAPI 进程回环按选中的 PID 提供该进程树的播放音频。Python 循环从 Windows 缓冲区读音频包，并以进程句柄检查选中的进程是否退出。采集循环约每 0.5 秒检查一次，读不到包时也会立即检查。目标退出后，浮窗刷新列表并提示重新选择音源。见 [`process_loopback.py`](../src/liebad/audio/process_loopback.py)。
+
 ## 字幕更新与定稿
 
 说话期间，识别模块定期更新同一待定稿语段的结果。会话比较同一语段连续两轮识别结果的开头，把相同部分暂时固定在悬浮窗里，只替换后面的临时文字。检测到停顿时完成该语段的识别，按顺序加入会话定稿。设计参考 [AppLiveCaption](https://github.com/EnderDragonEP/AppLiveCaption)。
@@ -45,6 +51,8 @@ wav2vec 2.0 在选用它的会话中由后台线程按需加载，通过信号�
 | `faster-whisper` 与 CTranslate2 | 从本地目录加载多语言 Whisper，先验证 CPU INT8 | 实测首次出字延迟、临时字幕改动、中文和中英混说效果，以及停止时的定稿收尾 |
 
 Python 与依赖版本、Whisper 模型规格和音频窗口参数以原型实测为准。参考 [Qt 窗口标志](https://doc.qt.io/qtforpython-6/PySide6/QtCore/Qt.html)、[sounddevice 的 WASAPI 文档](https://python-sounddevice.readthedocs.io/en/latest/api/platform-specific-settings.html)、[PyAV 音频转换文档](https://pyav.basswood.io/docs/stable/api/audio.html)及 [faster-whisper 官方示例](https://github.com/SYSTRAN/faster-whisper#usage)。
+
+Liebad 通过 PySide6 使用 Qt 绘制浮窗和控件。FFmpeg 提供音视频编解码和格式转换能力，PyAV 是这些库的 Python 接口。Liebad 本身依赖 PyAV 将采集的 PCM 重采样并转成 16 kHz 单声道。Whisper 由 `faster-whisper` 调用 CTranslate2 在 CPU 上执行 INT8 推理。第 6 批为对比首字延迟引入了 `transformers` 和 PyTorch，用 PyTorch 执行可选的 wav2vec 2.0 推理。PyTorch 同样能用于训练，Liebad 在本机加载现成的权重进行识别。见 [`pcm.py`](../src/liebad/audio/pcm.py)、[`whisper_recognizer.py`](../src/liebad/whisper_recognizer.py)、[`wav2vec_recognizer.py`](../src/liebad/wav2vec_recognizer.py)和[第 6 批对比结果](test-records.md#第-6-批whisper-与-wav2vec-20-对比)。
 
 ### 已验证基线
 
