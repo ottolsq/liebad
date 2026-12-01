@@ -110,7 +110,9 @@ class SessionWorker(QObject):
             if self._recognizer is not None:
                 return self._recognizer, self._partial_recognizer
             return self._make_wav2vec()
-        final = self._recognizer or WhisperRecognizer(self._model_dir, cpu_threads=6)
+        final = self._recognizer or WhisperRecognizer(
+            self._model_dir, cpu_threads=6, vad_filter=True
+        )
         if self._engine == ENGINE_HYBRID:
             partial = self._partial_recognizer or self._make_wav2vec_partial()
             return final, partial

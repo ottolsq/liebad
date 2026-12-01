@@ -11,6 +11,7 @@
 | 5 | 2026-11-24 | 应用音频回环 | 36 个单测通过；浏览器与抖音同时播放时各自只识别选中进程，暂停播放后自动定稿，采集中关闭真实抖音会提示重新选择音源 |
 | 6 | 2026-11-25 | Whisper 与 wav2vec 2.0 对比 | 45 个单测通过；wav2vec 2.0 首字 1.05–1.28 s（Whisper 2.56–4.21 s），但定稿 CER 0.400/0.778（Whisper 0.267/0.296）且不输出英文 |
 | 6（追加） | 2026-11-25 | 界面可选识别引擎 | 59 个单测通过；悬浮窗可在 Whisper、wav2vec 2.0 与混合三种模式间切换，混合模式首字 3.0 s 且定稿与纯 Whisper 一致 |
+| 02-1 | 2026-12-01 | 无人声门控 | 93 个单测与 5 个集成测试通过；纯音、静音、合成音乐 0 条定稿，真人录音关键词仍命中 |
 
 ## 第 1 批：本地工具链与 Whisper
 
@@ -519,6 +520,56 @@ $python = (Resolve-Path .\.venv\Scripts\python.exe).Path
 ### 本次结论
 
 用户确认了 Ctrl+C 退出、浮窗与长字幕、项目外 TXT 导出、wav2vec 2.0 加载与预热提示、应用列表提示。这些结果只覆盖已试用的场景；无人声误出字幕仍待修复，真实长音频的延迟和准确率仍待实测。本轮未作发布放行。
+
+## 阶段 02 批 1：无人声门控（2026-12-01）
+
+### 环境
+
+沿用首版 `.venv`（Python 3.12.16、`faster-whisper` 1.2.1、CTranslate2 4.9.1）和 `models\faster-whisper-small`；`.venv` 中的 `faster_whisper/assets/silero_vad_v6.onnx` 随包提供，离线可用。
+
+### 方法与结果
+
+先复现缺陷：默认配置（`vad_filter=False`）转写 3 秒、振幅 0.15 的 440 Hz 正弦波，输出 `字幕by索兰娅`。再比较两种修法：
+
+| 方案 | 纯音结果 | 低电平真人录音（归一化到峰值 0.3） | 结论 |
+|---|---|---|---|
+| 直接交给 faster-whisper 的 `vad_filter=True` 解码 | 空 | `最稳妥` 丢失，输出 `最文破判` | 会裁剪静音并改变含语音窗口的解码，不采用 |
+| 解码前用随包 Silero VAD 判断有无语音，含语音仍按原配置解码 | 空 | 仍包含 `最稳妥` | 采用 |
+
+门控实现为 `faster_whisper.vad.get_speech_timestamps(audio, VadOptions())`：返回空列表时识别器直接返回空文本，否则按原来的 `vad_filter=False` 解码。实测 3 秒纯音、3 秒全零静音和 3 秒合成四音和弦都得到 0 个语音片段，门控耗时约 0.01 s；13.53 秒真人录音识别出 `如果你是通过API调用最稳妥,按中文500字英文1000次以内来写。`，耗时 3.27 s。
+
+### 改动文件
+
+| 文件 | 作用 |
+|---|---|
+| `src/liebad/whisper_recognizer.py` | `vad_filter=True` 时先做 Silero VAD 语音门控，无语音返回空；含语音窗口仍按 `vad_filter=False` 解码；`warm_up()` 不启用门控 |
+| `src/liebad/ui/session_worker.py` | 定稿识别器改为 `vad_filter=True`；临时字幕识别器保持关闭 |
+| `tests/unit/test_whisper_recognizer.py` | 门控跳过无语音、含语音保持原解码、默认关闭、预热不启用 |
+| `tests/integration/test_no_speech.py` | 纯音和合成音乐窗口/会话 0 条定稿；真人录音关键词仍命中 |
+
+### 命令
+
+```powershell
+$python = (Resolve-Path .\.venv\Scripts\python.exe).Path
+& $python -m unittest discover -s tests/unit
+$env:LIEBAD_TEST_MODEL = ".\models\faster-whisper-small"
+$env:LIEBAD_TEST_WAV = ".\temp\audio\recording_2.wav"
+$env:LIEBAD_TEST_KEYWORD = "最稳妥"
+& $python -m unittest discover -s tests/integration
+```
+
+### 结果
+
+| 命令 | 期望 | 实测 |
+|---|---|---|
+| `& $python -m unittest discover -s tests/unit` | 全过 | `Ran 93 tests in 5.793s`、`OK`，退出码 `0` |
+| `& $python -m unittest discover -s tests/integration`（三个变量齐全） | 全过 | `Ran 5 tests in 11.053s`、`OK`，退出码 `0` |
+
+### 结论与待办
+
+- 纯音、全零静音和合成音乐窗口不再生成定稿，会话层面也验证为 0 条；真人录音仍命中 `最稳妥`，说明门控没有改变含语音窗口的解码。原始复现场景已覆盖。
+- 临时字幕保持不启用门控：每个 0.4–1.6 s 短窗会多一次 VAD 推理，且实测 base 模型在纯音和合成音乐上本来就返回空。
+- 未验证：真实抖音/浏览器播放中的音乐、静音和环境噪声片段（合成音只作代理），纳入阶段 02 长音频验收；wav2vec 2.0 引擎的无人声行为不在本批范围，选该引擎时仍可能被噪声触发。
 
 ## 开发目录与发布包体积对比
 

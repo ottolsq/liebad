@@ -65,6 +65,22 @@ class EngineDispatchTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_worker("vosk")
 
+    def test_whisper_final_recognizer_enables_vad(self) -> None:
+        built = []
+
+        class RecordingRecognizer:
+            def __init__(self, model_dir, **kwargs) -> None:
+                self.model_dir = model_dir
+                self.kwargs = kwargs
+                built.append(self)
+
+        worker = make_worker("whisper", partial_recognizer=SimpleNamespace())
+        with patch("liebad.ui.session_worker.WhisperRecognizer", RecordingRecognizer):
+            worker._build_recognizers()
+
+        self.assertEqual(len(built), 1)
+        self.assertTrue(built[0].kwargs["vad_filter"])
+
     def test_building_recognizers_does_not_open_the_source(self) -> None:
         opened = []
         worker = SessionWorker(

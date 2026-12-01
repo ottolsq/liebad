@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from faster_whisper import WhisperModel
+from faster_whisper.vad import VadOptions, get_speech_timestamps
 from opencc import OpenCC
 
 from .contracts import SAMPLE_RATE
@@ -41,8 +42,15 @@ class WhisperRecognizer:
 
     The model is loaded once and reused for every window, matching the CPU
     INT8 configuration validated in the test records (``language="zh"``,
-    ``beam_size=5``, no VAD). Text is converted to Simplified Chinese with
-    OpenCC after decoding, because the model itself picks glyphs per audio.
+    ``beam_size=5``). Text is converted to Simplified Chinese with OpenCC after
+    decoding, because the model itself picks glyphs per audio.
+
+    ``vad_filter`` gates a window with the Silero VAD bundled with
+    faster-whisper. The final recognizer turns it on so silent or music-only
+    windows cannot turn into hallucinated captions. Windows that do contain
+    speech are still decoded exactly as before: filtering them would trim
+    silence and change the decode of quiet recordings. Warm-up keeps it off
+    because VAD would skip the zero-filled audio before the model ever runs.
     """
 
     def __init__(
@@ -53,6 +61,7 @@ class WhisperRecognizer:
         beam_size: int = 5,
         simplify: bool = True,
         cpu_threads: int = 0,
+        vad_filter: bool = False,
     ) -> None:
         self._model_dir = Path(model_dir).expanduser()
         missing = [name for name in REQUIRED_FILES if not (self._model_dir / name).is_file()]
@@ -63,6 +72,8 @@ class WhisperRecognizer:
             )
         self._language = language or os.environ.get(LANGUAGE_ENV) or "zh"
         self._beam_size = beam_size
+        self._vad_filter = vad_filter
+        self._vad_options = VadOptions()
         self._simplifier = OpenCC("t2s").convert if simplify else None
         self._model = WhisperModel(
             str(self._model_dir),
@@ -108,6 +119,8 @@ class WhisperRecognizer:
         if len(mono16k) == 0:
             return ""
         audio = np.asarray(mono16k, dtype=np.float32)
+        if self._vad_filter and not get_speech_timestamps(audio, self._vad_options):
+            return ""
         segments, _info = self._model.transcribe(
             audio,
             language=self._language,
