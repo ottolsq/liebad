@@ -11,7 +11,7 @@
 - 查看仓库状态：`git status --short --untracked-files=all`。
 - 开发安装：`& $python -m pip install --no-build-isolation --no-index -e .`（离线，用 `.venv` 里的 setuptools；默认隔离构建会联网下载构建依赖，慢网下像卡住）。运行 `.\start.cmd` 启动置顶悬浮窗，关窗或按 Ctrl+C 后收尾退出并返回终端提示符，不要求确认，见 [README](README.md#快速开始)。
 - 单元测试：`& $python -m unittest discover -s tests/unit`。配置 README 所列的素材变量后，运行 `& $python -m unittest discover -s tests/integration`；跳过不算通过实际模型验证。
-- 文档校验：用可用的 Python 运行仓库外 `buildhelper` 的 `scripts/check_docs.py -root . -stage milestone`；追加 `--inventory` 查看文档归属。
+- 文档校验：用可用的 Python 运行仓库外 `buildhelper` 的 `scripts/check_docs.py -root . -stage milestone`；追加 `--inventory` 查看文档归属。暂存后追加 `--staged` 校验 Git 索引中的版本，不能用工作区校验代替。核对配置、扫描范围、跳过项和退出码。
 
 ## 禁止事项
 
@@ -29,3 +29,7 @@
 - 阶段或关键改动需要独立只读审查时，按已有授权安排；审查者不编辑、不提交，主 agent 核对证据和未测项。
 - 有可体验的改动，先自测，再给用户一条完整流程、预期结果和反馈项。只将用户确实试过且符合预期的场景记为通过；未实测标为「已实现，待实际验证」。首版验收以 [目标与范围](docs/goal.md) 为准。
 - 组件职责、数据流或依赖发生变化时同步 [技术架构](docs/architecture.md)。
+
+## 已踩的坑
+
+- 2026-11-27：[项目外 TXT 导出](docs/test-records.md#项目外-txt-导出)从实际启动入口复验，保存到用户选定的项目外目录。项目目录内写入成功或离屏测试通过，不能证明用户的启动进程对目标目录有写权限。
